@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Картографические проекции трёхосного эллипсоида</title>
+<meta charset = "UTF-8">
+<style>
+  div { padding: 1px 5px; font-family: Arial, Helvetica, sans-serif; font-size: 14px; }
+  div.head { padding: 3px 15px; font-size: 21px; font-weight: bold; text-align: center; }
+  div.out_h { border: 1px solid; margin: 0px 8px 8px 0px; background-color: lightcyan; }
+  table { border: 1px solid; margin: 0px 8px 8px 0px; background-color: lightcyan; }
+  table.proj { border-collapse: collapse; text-align: center; }
+  td { padding: 1px 10px; font-family: Arial, Helvetica, sans-serif; font-size: 14px; }
+  td.proj { border: 1px solid; }
+  .dev { display: none; }
+  .base1 { position: relative; height: 100%; float: left; padding: 5px 10px; }
+  div.base2 { height: 100%; float: left; padding: 5px 10px; }
+  div.res { text-align: left; border: 1px solid; padding: 5px 10px; overflow: auto; }
+</style>
+</head>
+
+<body onload = "onLoadParams()">
+<script src = "var.js"></script>
+<script src = "transf.js"></script>
+<script src = "input.js"></script>
+<script src = "init.js"></script>
+<script src = "int.js"></script>
+<script src = "rev.js"></script>
+<script src = "integ.js"></script>
+<script src = "integral.js"></script>
+<script src = "valell.js"></script>
+<script>
+// главная функция расчёта
+function mainCalc() {
+	var lons, lats;
+	switch (document.getElementById("coordsFrom").value) {
+		case "3":
+			lats = lafiFromTextFile("lat");
+			lons = lafiFromTextFile("lon");
+			break;
+		case "2":
+			lats = lafiFromText("lat");
+			lons = lafiFromText("lon");
+			break;
+		default:
+			lats = lafiFromIntervals("lat");
+			lons = lafiFromIntervals("lon");
+	}
+	a = Number(document.getElementById("a").value);
+	b = Number(document.getElementById("b").value);
+	c = Number(document.getElementById("c").value);
+	dig = Math.log10(Number(document.getElementById("dig").value));
+	out_delim = document.getElementById("out_delim").value;
+	decim_delim = document.getElementById("decim_delim").value;
+	if (document.getElementById("cp-qgis").checked == true) {
+		text1 = "mapX,mapY,pixelX,pixelY,enable";
+		Proj.getData = function(i, lats, lons) { j = 1 }
+		Proj.getDataCP = function(i, lats, lons) {
+			text1 += "," + lons[i] + "," + lats[i] + ",1";
+		}
+	} else {
+		text1 = (rev.value == "1") ? "id,longitude,latitude,x,y" : "id,x,y,longitude,latitude";
+		text1 = text1.replace(/,/g, out_delim);
+		Proj.getDataCP = function(i, lats, lons) { j = 1 }
+		Proj.getData = function(i, lats, lons) {
+			text1 += (i + 1) + out_delim + lons[i].toString().replace(".", decim_delim) + out_delim;
+			text1 += lats[i].toString().replace(".", decim_delim) + out_delim;
+		}
+	}
+	e_b2 = (a * a - b * b) / a / a;
+	e_c2 = (a * a - c * c) / a / a;
+	e_c = Math.sqrt(e_c2);
+	Proj.number = calculProjNum();
+	if (Proj.number % 3 == 2) {
+		x90 = calculEllInt3_2(a, e_b2, Math.PI / 2);
+		if ((Proj.number == 8) || (Proj.number == 11)) {
+			if (rev.value == "1") {
+				for (i = 0; i < lats.length; i++) {
+					if (lats[i] == 90) { lats[i] = 90 - 1 / 10 ** (dig + 1) }
+					else if (lats[i] == -90) { lats[i] = -90 + 1 / 10 ** (dig + 1) }
+				}
+			}
+			if (Proj.number == 11) { cylSavAngle_params(); }
+		}
+	} else {
+		if (Proj.number == 13) { jacobiParams(); }
+		else {
+			if (Proj.number % 3 == 1) { azimParams(); } else { conicParams(); }
+			if ((Proj.number == 7) || (Proj.number == 9) || (Proj.number == 10)) {
+				if (rev.value == "1") {
+					for (i = 0; i < lats.length; i++) {
+						if (lats[i] * fi_0 == -90) { lats[i] += fi_0 * 1 / 10 ** (dig + 1) }
+					}
+				}
+			}
+		}
+	}
+
+	const vals = {};
+	const valNames = ["kmer", "kpar", "karea", "tmax", "om_proj"];
+	const ells = {};
+	if (rev.value == "1") {
+		if (Proj.number % 3 == 2 || Proj.number == 13) {
+			Proj.init = function(i, lats, lons) {
+				initCoords(i, lats, lons);
+				initParams();
+			};
+		} else {
+			Proj.init = function(i, lats, lons) {
+				initCoordsAzim(i, lats, lons);
+				initParams();
+			};
+		}
+		Proj.getResult = function() {
+			text1 += x.toFixed(dig).replace(".", decim_delim) + out_delim;
+			text1 += y.toFixed(dig).replace(".", decim_delim);
+		};
+		// Proj.getResult = function() { text1 += x.toFixed(10) + "," + y.toFixed(10); };
+	} else {
+		switch (Proj.number % 3) {
+			case 1:
+				if (Proj.number == 13) {
+					Proj.init = function(i, lats, lons) {
+						initReCoordsJacobi(i, lats, lons);
+						initParams();
+					};
+				} else {
+					Proj.init = function(i, lats, lons) {
+						initReCoordsAzim(i, lats, lons);
+						initParams();
+					};
+				}
+				break;
+			case 2:
+				Proj.init = function(i, lats, lons) {
+					initReCoordsCyl(i, lats, lons);
+					initParams();
+				};
+				break;
+			case 0:
+				Proj.init = function(i, lats, lons) {
+					initReCoordsConic(i, lats, lons);
+					initParams();
+				};
+				break;
+			default:
+				Proj.init = function() { j = 0 };
+		}
+		Proj.getResult = function() {
+			text1 += la.toFixed(dig).replace(".", decim_delim) + out_delim;
+			text1 += fi.toFixed(dig).replace(".", decim_delim);
+		};
+	}
+	if ((document.getElementById("vals").checked == true) || (document.getElementById("ell").checked == true)) {
+		if (b == c) {
+			switch (Proj.number) {
+				case 1:
+					Proj.calculDeriv = function() {
+						initAdditParams();
+						deriv_bc_azimEqualArea();
+					};
+					break;
+				case 2:
+					Proj.calculDeriv = function() {
+						initAdditParams();
+						deriv_bc_cylEqualArea();
+					};
+					break;
+				case 3:
+					Proj.calculDeriv = function() {
+						initAdditParams();
+						initAdditParams4();
+						deriv_bc_conEqualArea();
+					};
+					break;
+				case 4:
+					Proj.calculDeriv = function() {
+						initAdditParams2();
+						deriv_bc_azimEquidist();
+					};
+					break;
+				case 5:
+					Proj.calculDeriv = function() {
+						initAdditParams2();
+						deriv_bc_cylEquidist();
+					};
+					break;
+				case 6:
+					Proj.calculDeriv = function() {
+						initAdditParams2();
+						initAdditParams4();
+						initAdditParams24();
+						deriv_bc_conEquidist();
+					};
+					break;
+				case 7:
+					Proj.calculDeriv = function() {
+						initAdditParams();
+						deriv_bc_azimMerSec();
+					};
+					break;
+				case 8:
+					Proj.calculDeriv = function() {
+						initAdditParams();
+						deriv_bc_cylMerSec();
+					};
+					break;
+				case 9:
+					Proj.calculDeriv = function() {
+						initAdditParams();
+						initAdditParams4();
+						deriv_bc_conMerSec();
+					};
+					break;
+				case 10:
+					Proj.calculDeriv = function() {
+						initAdditParams3();
+						deriv_azimSavAgle();
+					};
+					break;
+				case 11:
+					Proj.calculDeriv = function() {
+						coeffGauss();
+						deriv_cylSavAgle();
+					};
+					break;
+				default:
+					Proj.calculDeriv = function() { j = 0 };
+			}
+		} else {
+			switch (Proj.number) {
+				case 1:
+					Proj.calculDeriv = function() {
+						initAdditParams();
+						deriv_azimEqualArea();
+					};
+					break;
+				case 2:
+					Proj.calculDeriv = function() {
+						initAdditParams();
+						deriv_cylEqualArea();
+					};
+					break;
+				case 3:
+					Proj.calculDeriv = function() {
+						initAdditParams();
+						initAdditParams4();
+						deriv_conEqualArea();
+					};
+					break;
+				case 4:
+					Proj.calculDeriv = function() {
+						initAdditParams2();
+						deriv_azimEquidist();
+					};
+					break;
+				case 5:
+					Proj.calculDeriv = function() {
+						initAdditParams2();
+						deriv_cylEquidist();
+					};
+					break;
+				case 6:
+					Proj.calculDeriv = function() {
+						initAdditParams2();
+						initAdditParams4();
+						initAdditParams24();
+						deriv_conEquidist();
+					};
+					break;
+				case 7:
+					Proj.calculDeriv = function() {
+						initAdditParams();
+						deriv_azimMerSec();
+					};
+					break;
+				case 8:
+					Proj.calculDeriv = function() {
+						initAdditParams();
+						deriv_cylMerSec();
+					};
+					break;
+				case 9:
+					Proj.calculDeriv = function() {
+						initAdditParams();
+						initAdditParams4();
+						deriv_conMerSec();
+					};
+					break;
+				case 10:
+					Proj.calculDeriv = function() {
+						initAdditParams3();
+						deriv_azimSavAgle();
+					};
+					break;
+				case 11:
+					Proj.calculDeriv = function() {
+						coeffGauss();
+						deriv_cylSavAgle();
+					};
+					break;
+				case 13:
+					Proj.calculDeriv = function() { coeffGauss() };
+					break;
+				default:
+					Proj.calculDeriv = function() { j = 0 };
+			}
+		}		
+	} else {
+		Proj.calculDeriv = function() { j = 0 };
+	}
+	if (document.getElementById("vals").checked == true) {
+		for (var valName of valNames) {
+			if (document.getElementById(valName).checked == true) {
+				vals[valName] = {};
+				text1 += out_delim + valName;
+			}
+		}
+		if (Proj.number % 3 == 1) {
+			if (Proj.number != 13) {
+				if (document.getElementById("kmer").checked == true) { vals["kmer"].calculate = calculKmerAzim }
+				if (document.getElementById("kpar").checked == true) { vals["kpar"].calculate = calculKparAzim }
+				if (document.getElementById("karea").checked == true) { vals["karea"].calculate = calculKareaAzim }
+				if (document.getElementById("tmax").checked == true) { vals["tmax"].calculate = calculTmaxAzim }
+				if (document.getElementById("om_proj").checked == true) { vals["om_proj"].calculate = calculOmProjAzim }
+			} else {
+				if (document.getElementById("kmer").checked == true) { vals["kmer"].calculate = calculKscaleJacobi }
+				if (document.getElementById("kpar").checked == true) { vals["kpar"].calculate = calculKscaleJacobi }
+				if (document.getElementById("karea").checked == true) { vals["karea"].calculate = calculKareaJacobi }
+				if (document.getElementById("tmax").checked == true) { vals["tmax"].calculate = calculTmaxJacobi }
+				if (document.getElementById("om_proj").checked == true) { vals["om_proj"].calculate = calculOmProjJacobi }
+			}
+		} else if (Proj.number % 3 == 2) {
+			if (document.getElementById("kmer").checked == true) { vals["kmer"].calculate = calculKmerCyl }
+			if (document.getElementById("kpar").checked == true) { vals["kpar"].calculate = calculKparCyl }
+			if (document.getElementById("karea").checked == true) { vals["karea"].calculate = calculKareaCyl }
+			if (document.getElementById("tmax").checked == true) { vals["tmax"].calculate = calculTmaxCyl }
+			if (document.getElementById("om_proj").checked == true) { vals["om_proj"].calculate = calculOmProjCyl }
+		} else {
+			if (document.getElementById("kmer").checked == true) { vals["kmer"].calculate = calculKmerAzim }
+			if (document.getElementById("kpar").checked == true) { vals["kpar"].calculate = calculKparCon }
+			if (document.getElementById("karea").checked == true) { vals["karea"].calculate = calculKareaCon }
+			if (document.getElementById("tmax").checked == true) { vals["tmax"].calculate = calculTmaxCon }
+			if (document.getElementById("om_proj").checked == true) { vals["om_proj"].calculate = calculOmProjCon }
+		}
+	}
+	if (document.getElementById("ell").checked == true) {
+		ells["kmax"] = {};
+		ells["kmin"] = {};
+		ells["ga_0"] = {};
+		text1 += out_delim + "kmax" + out_delim + "kmin" + out_delim + "ga_0";
+		if (Proj.number % 3 == 1) {
+			if (Proj.number != 13) {
+				ells["kmax"].calculate = calculKmaxAzim;
+				ells["kmin"].calculate = calculKminAzim;
+				ells["ga_0"].calculate = calculGa0vertAzim;
+			} else {
+				ells["kmax"].calculate = calculKscaleJacobi;
+				ells["kmin"].calculate = calculKscaleJacobi;
+				ells["ga_0"].calculate = calculGa0Jacobi;
+			}
+		} else if (Proj.number % 3 == 2) {
+			ells["kmax"].calculate = calculKmaxCyl;
+			ells["kmin"].calculate = calculKminCyl;
+			ells["ga_0"].calculate = calculGa0Cyl;
+		} else {
+			ells["kmax"].calculate = calculKmaxCon;
+			ells["kmin"].calculate = calculKminCon;
+			ells["ga_0"].calculate = calculGa0vertCon;
+		}
+	}
+	switch (Proj.number) {
+		case 1:
+			if (b == c) {
+				Proj.calculCoords = function() {
+					bc_mainEqualArea();
+					bc_azimEqualArea();
+					mainAzim();
+				};
+			} else {
+				Proj.calculCoords = function() {
+					mainEqualArea();
+					azimEqualArea();
+					mainAzim();
+				};
+			}
+			break;
+		case 2:
+			if (b == c) {
+				if (a == b) {
+					Proj.calculCoords = function() {
+						sf_cylEqualArea();
+						mainCyl();
+					};
+				} else {
+					Proj.calculCoords = function() {
+						bc_mainEqualArea();
+						bc_cylEqualArea();
+						mainCyl();
+					};
+				}	
+			} else {
+				Proj.calculCoords = function() {
+					mainEqualArea();
+					cylEqualArea();
+					mainCyl();
+				};
+			}
+			break;
+		case 3:
+			if (b == c) {
+				Proj.calculCoords = function() {
+					conicVarParams();
+					bc_mainEqualArea();
+					bc_conEqualArea();
+					mainCon();
+				};
+			} else {
+				Proj.calculCoords = function() {
+					conicVarParams();
+					mainEqualArea();
+					conEqualArea();
+					mainCon();
+				};
+			}
+			break;
+		case 4:
+			Proj.calculCoords = function() {
+				mainEquidist();
+				azimEquidist();
+				mainAzim();
+			};
+			break;
+		case 5:
+			Proj.calculCoords = function() {
+				mainEquidist();
+				cylEquidist();
+				mainCyl();
+			};
+			break;
+		case 6:
+			Proj.calculCoords = function() {
+				conicVarParams();
+				mainEquidist();
+				conEquidist();
+				mainCon();
+			};
+			break;
+		case 7:
+			if (b == c) {
+				Proj.calculCoords = function() {
+					bc_mainMerSec();
+					bc_azimMerSec();
+					mainAzim();
+				};
+			} else {
+				Proj.calculCoords = function() {
+					mainMerSec();
+					azimMerSec();
+					mainAzim();
+				};
+			}
+			break;
+		case 8:
+			if (b == c) {
+				Proj.calculCoords = function() {
+					bc_mainMerSec();
+					bc_cylMerSec();
+					mainCyl();
+				};
+			} else {
+				Proj.calculCoords = function() {
+					mainMerSec();
+					cylMerSec();
+					mainCyl();
+				};
+			}
+			break;
+		case 9:
+			Proj.calculCoords = function() {
+				conicVarParams();
+				mainMerSec();
+				conMerSec();
+				mainCon();
+			};
+			break;
+		case 10:
+			Proj.calculCoords = function() {
+				azimSavAngle();
+				mainAzim();
+			};
+			break;
+		case 11:
+			Proj.calculCoords = function() {
+				cylSavAngle();
+				mainCyl();
+			};
+			break;
+		case 13:
+			Proj.calculCoords = function() {
+				jacobi_uv();
+				jacobi_x();
+				jacobi_x_real();
+				jacobi_y();
+				jacobi_y_real();
+			};
+			break;
+		default:
+			j = 0;
+	}
+	if (rev.value == "2") {
+		Proj.recalcul = Proj.calculCoords;
+		switch (Proj.number % 3) {
+			case 1:
+				if (Proj.number == 13) {
+					Proj.calculCoords = function() { calculate_lafiJacobi(); };
+				} else {
+					Proj.calculCoords = function() { calculate_lafiAzim(); };
+				}
+				break;
+			case 2:
+				Proj.calculCoords = function() { calculate_lafi(); };
+				break;
+			case 0:
+				Proj.calculCoords = function() { calculate_lafiConic(); };
+				break;
+			default:
+				Proj.calculCoords = function() { j = 0; };
+		}
+	}
+	var ale = "";
+	for (i = 0; i < lats.length; i++) {
+		// console.log(i + 1);
+		text1 += "<br>";
+		// text1 += (i + 1) + "," + lons[i] + "," + lats[i];
+		Proj.getData(i, lats, lons);
+		Proj.init(i, lats, lons);
+		Proj.calculCoords();
+		Proj.getResult();
+		// ale += (i + 1) + ", ";
+		// alert(ale);
+		Proj.calculDeriv();
+		Proj.getDataCP(i, lats, lons);
+		for (var val in vals) {
+			text1 += out_delim + vals[val].calculate().toFixed(dig);
+		}
+		for (var ell in ells) {
+			text1 += out_delim + ells[ell].calculate().toFixed(dig);
+		}
+	}
+	document.getElementById("result").innerHTML = text1;
+	var bb = new Blob([text1.replace(/<br>/g, "\n")], {type: "text/plain"});
+	var aa = document.getElementById("save");
+	aa.text = "Сохранить файл";
+	aa.href = window.URL.createObjectURL(bb);
+	aa.download = "result.txt";
+}
+</script>
+
+<div><div class = "head">Картографические проекции трёхосного эллипсоида</div>
+<div class = "base1">
+<div><b>Проекция</b></div>
+<table class = "proj"><thead>
+<tr><td class = "proj" rowspan = 2><div>По характеру искажений</div></td>
+<td class = "proj" colspan = 3><div>По виду вспомогательной поверхности</div></td></tr>
+<tr><td class = "proj"><div>Азимутальная</div></td><td class = "proj"><div>Цилиндрическая</div></td><td class = "proj"><div>Коническая</div></td></tr></thead>
+<tbody><tr><td class = "proj"><div>Равновеликая</div></td>
+<td class = "proj"><div><input type = "radio" name = "proj_num" id = "proj_1" onchange = "showProjParams()"></div></td>
+<td class = "proj"><div><input type = "radio" name = "proj_num" id = "proj_2" onchange = "showProjParams()"></div></td>
+<td class = "proj"><div><input type = "radio" name = "proj_num" id = "proj_3" onchange = "showProjParams()" checked></div></td></tr>
+<tr><td class = "proj"><div>Сохраняющая длины <br> вдоль меридианов</div></td>
+<td class = "proj"><div><input type = "radio" name = "proj_num" id = "proj_4" onchange = "showProjParams()"></div></td>
+<td class = "proj"><div><input type = "radio" name = "proj_num" id = "proj_5" onchange = "showProjParams()"></div></td>
+<td class = "proj"><div><input type = "radio" name = "proj_num" id = "proj_6" onchange = "showProjParams()"></div></td></tr>
+<tr><td class = "proj"><div>Меридианного сечения</div></td>
+<td class = "proj"><div><input type = "radio" name = "proj_num" id = "proj_7" onchange = "showProjParams()"></div></td>
+<td class = "proj"><div><input type = "radio" name = "proj_num" id = "proj_8" onchange = "showProjParams()"></div></td>
+<td class = "proj"><div><input type = "radio" name = "proj_num" id = "proj_9" onchange = "showProjParams()"></div></td></tr>
+<tr><td class = "proj"><div>Сохраняющая угол <br> между меридианом и параллелью</div></td>
+<td class = "proj"><div><input type = "radio" name = "proj_num" id = "proj_10" onchange = "showProjParams()"></div></td>
+<td class = "proj"><div><input type = "radio" name = "proj_num" id = "proj_11" onchange = "showProjParams()"></div></td>
+<!-- <td class = "proj"><div id = "proj_11">в разработке</div></td> -->
+<td class = "proj"><div id = "proj_12">проекция <br> не существует</div></td></tr>
+<tr><td class = "proj"><div>Равноугольная (Якоби)</div></td>
+<td class = "proj" colspan = 3><div><input type = "radio" name = "proj_num" id = "proj_13" onchange = "showProjParams()"></div></td></tr>
+</tbody>
+</table><div><b>Параметры проекции</b></div>
+<table id = "param1" class = "dev"> <!-- азимутальные проекции -->
+<tr><td>Полюс проекции</td>
+<td><select id = "phi_00">
+<option value = "1" selected>северный (90°)</option>
+<option value = "-1">южный (-90°)</option>
+</td></tr>
+<tr><td>Средний меридиан</td>
+<td><input type = "number" id = "lambda_00" value = 0 min = -180 max = 360 step = 10> °</td></tr>
+</table>
+<table id = "param2"> <!-- конические проекции -->
+<tr><td>Широта центра карты</td>
+<td><input type = "number" id = "phi_0" value = 45 min = -85 max = 85 step = 5> °</td></tr>
+<tr><td>Средний меридиан</td>
+<td><input type = "number" id = "lambda_0" value = 0 min = -180 max = 360 step = 10> °</td></tr>
+<!-- <tr><td>Широта начала координат</td> -->
+<!-- <td><input type = "number" id = "phi_orig" value = 0 min = -90 max = 90 step = 10> °</td></tr> -->
+</table>
+<div><b>Координаты для пересчёта</b></div>
+<div>Исходные <select id = "inputCoords" onchange = "showInputType(this.value)">
+<option value = "1" selected>планетоцентрические</option>
+<option value = "2">прямоугольные</option>
+</select> Вычисляемые <select id = "outputCoords" onchange = "showOutputType(this.value)">
+<option value = "2">планетоцентрические</option>
+<option value = "1">прямоугольные</option>
+</select></div>
+<div>Получение исходных координат <select id = "coordsFrom" onchange = "showInputCoords(this.value)">
+<option value = "1">из диапазона широт и долгот</option>
+<option value = "2" selected>ввод вручную (через пробел)</option>
+<option value = "3">из текстового файла</option>
+</select></div>
+<table id = "input1">
+<tr><td id = "lon_label">Долготы (в °) </td>
+<td>от <input type = "number" id = "lon1" value = 0 min = -180 max = 360 step = 10></td>
+<td>до <input type = "number" id = "lon2" value = 90 min = -180 max = 360 step = 10></td>
+<td>шаг <input type = "number" id = "dlon" value = 10 min = 0 max = 540 step = 10></td></tr>
+<tr><td id = "lat_label">Широты (в °) </td>
+<td>от <input type = "number" id = "lat1" value = 0 min = -100 max = 90 step = 10></td> 
+<td>до <input type = "number" id = "lat2" value = 90 min = -100 max = 90 step = 10></td> 
+<td>шаг <input type = "number" id = "dlat" value = 10 min = 10 max = 180 step = 10></td></tr>
+</table><table id = "input2">
+<tr><td id = "lon_text_label">Долготы (в °) </td><td><input type = "text" id = "lon_text" value = "5057.291"></td></tr>
+<tr><td id = "lat_text_label">Широты (в °) </td><td><input type = "text" id = "lat_text" value = "-4243.571"></td></tr>
+</table><table id = "input3">
+<tr><td colspan = 2><i id = "it"></i></td></tr>
+<tr><td colspan = 2><input type = "file" id = "file1" onchange = "readTextFile()"></td></tr>
+<tr><td id = "lonTextFile"></td><td id = "latTextFile"></td></tr>
+</table>
+<div><b>Параметры трёхосного эллипсоида</b></div>
+<div>Небесное тело <select id = "celest" onchange = "showSemiAxes(this.value)">
+<!-- <option value = "0">Произвольное</option> -->
+<!-- <option value = "1" selected>Спутник Марса Фобос</option> -->
+<!-- <option value = "2">Спутник Сатурна Гиперион (эллипсоид КЛИВТ)</option> -->
+<!-- <option value = "3">Астероид 433 Эрос</option> -->
+</select></div>
+<table>
+<tr><td>Большая экваториальная полуось: </td><td colspan = 3>
+<input type = "number" id = "a" value = 13000></td></tr>
+<tr><td>Малая экваториальная полуось: </td><td colspan = 3>
+<input type = "number" id = "b" value = 11400></td></tr>
+<tr><td>Полярная полуось: </td><td colspan = 3>
+<input type = "number" id = "c" value = 9100></td></tr>
+</table>
+</div>
+<div class = "base2">
+<div><b>Дополнительные параметры</b></div>
+<table id = "vals_table">
+<tr><td><input type = "checkbox" id = "vals" onchange = "addVals(this.checked)"></td>
+<td colspan = 2>Показатели искажений</td></tr>
+<tr><td></td><td><input type = "checkbox" id = "kmer"></td>
+<td>Масштаб длин вдоль меридианов (kmer)</td></tr>
+<tr><td></td><td><input type = "checkbox" id = "kpar"></td>
+<td>Масштаб длин вдоль параллелей (kpar)</td></tr>
+<tr><td></td><td><input type = "checkbox" id = "karea"></td>
+<td>Масштаб площадей (karea)</td></tr>
+<tr><td></td><td><input type = "checkbox" id = "tmax"></td>
+<td>Наибольшее искажение углов (tmax)</td></tr>
+<tr><td></td><td><input type = "checkbox" id = "om_proj"></td>
+<td>Угол между меридианом и параллелью в проекции (om_proj)</td></tr>
+<tr><td></td><td><input type = "checkbox" id = "ell"></td>
+<td>Параметры эллипса искажений: полуоси (kmax, kmin), угол поворота (ga_0)</td></tr>
+</table>
+<table>
+<tr><td colspan = "3"><input type = "checkbox" id = "cp-qgis" onchange = "setDelimsQGIS(this.checked)">
+Создать опорные точки для трансформации в QGIS</td></tr>
+<tr><td colspan = "3">Разделитель колонок вычисленных координат
+<select id = "out_delim" onchange = "changeDecimDelim(this.value)">
+<option value = "," selected>запятая</option>
+<option value = ";">точка с запятой</option>
+<option value = " ">пробел</option>
+<option value = "	">знак табуляции</option>
+</select></td></tr>
+<tr><td colspan = "3">Разделитель десятичной части числа
+<select id = "decim_delim" onchange = "changeOutDelim(this.value)">
+<option value = "." selected>точка</option>
+<option value = ",">запятая</option>
+</select></td></tr>
+<tr><td colspan = "2">Точность координат 1 / <input type = "number" id = "dig" value = 1000></td>
+<td><button onclick = "mainCalc()">Вычислить</button></td></tr></table>
+<div class = "res"><div><b>Вычисленные координаты</b></div>
+<div><a id = "save"></a></div>
+<div id = "result"></div></div>
+</div></div>
+</body>
+</html>
